@@ -156,6 +156,12 @@
   function setStatus(s) { statusEl.textContent = s; }
 
   // ---- connection ------------------------------------------------------------
+  // Keys are 64 letters/numbers. If extra words or spaces got copied along, keep just the key.
+  function cleanKey(v) {
+    const s = String(v || '');
+    const m = s.match(/[a-f0-9]{64}/i);
+    return m ? m[0].toLowerCase() : s.replace(/\s+/g, '');
+  }
   // A one-time setup link looks like  .../#u=<server link>&k=<key>
   // It saves both on this phone, then wipes them from the address bar.
   (function importSetupLink() {
@@ -163,7 +169,7 @@
     const params = new URLSearchParams(location.hash.slice(1));
     const u = params.get('u'), k = params.get('k');
     if (u) store.set('vi_url', u);
-    if (k) store.set('vi_key', k);
+    if (k) store.set('vi_key', cleanKey(k));
     if (u || k) history.replaceState(null, '', location.pathname + location.search);
     if (u && !k && !store.get('vi_key', '')) {
       // Server link saved; the key still has to be pasted once.
@@ -205,9 +211,10 @@
 
   $('saveCfgBtn').addEventListener('click', () => {
     store.set('vi_url', $('cfgUrl').value.trim());
-    store.set('vi_key', $('cfgKey').value.trim());
+    store.set('vi_key', cleanKey($('cfgKey').value));
+    $('cfgKey').value = cfg().key;
     $('setupCard').style.display = connected() ? 'none' : 'block';
-    loadSettings();
+    loadSettings(true);
   });
 
   // Keep an unsaved draft if the page reloads or the phone kills the tab.
@@ -304,9 +311,18 @@
     $('rules').value = s.replacements;
     $('newestTop').checked = !!s.newestOnTop;
   }
-  function loadSettings() {
+  function loadSettings(announce) {
     if (!connected()) { renderSwitch(); return; }
-    call('getSettings').then(showSettings).catch((e) => toast('Could not load inboxes: ' + e.message, 'err'));
+    $('savingTo').textContent = 'Connecting…';
+    call('getSettings').then((s) => {
+      showSettings(s);
+      if (announce) toast('Connected. Pick an inbox at the top.', 'ok');
+    }).catch((e) => {
+      // Keep the problem on screen (not just a pop-up) so it can't be missed.
+      $('savingTo').textContent = 'Not connected: ' + e.message;
+      $('setupCard').style.display = 'block';
+      toast('Could not load inboxes: ' + e.message, 'err');
+    });
   }
   loadSettings();
 
