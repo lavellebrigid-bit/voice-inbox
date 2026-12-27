@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#111317">
+<meta name="robots" content="noindex, nofollow">
+<title>Voice Inbox</title>
+<style>
+  :root {
+    --bg: #111317; --card: #1b1e24; --text: #eef0f3; --muted: #9aa3ad;
+    --accent: #e8743b; --accent-dark: #b9541f; --ok: #3fb67a; --err: #e05a5a;
+    --line: #2b3038;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    max-width: 640px; margin-inline: auto;
+  }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .sub a { color: var(--muted); }
+  .rec-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 18px 0; }
+  #recBtn {
+    width: 132px; height: 132px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: 17px; font-weight: 600;
+    box-shadow: 0 6px 24px rgba(232,116,59,.35); transition: transform .1s;
+  }
+  #recBtn:active { transform: scale(.96); }
+  #recBtn.live { background: var(--err) !important; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(224,90,90,.55)} 70%{box-shadow:0 0 0 22px rgba(224,90,90,0)} 100%{box-shadow:0 0 0 0 rgba(224,90,90,0)} }
+  #status { color: var(--muted); font-size: 14px; min-height: 20px; text-align: center; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input, textarea, select {
+    width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; font: inherit;
+  }
+  textarea#text { min-height: 180px; resize: vertical; }
+  .interim { color: var(--muted); font-style: italic; font-size: 14px; min-height: 20px; margin-top: 6px; }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  .row button { flex: 1; }
+  button.btn {
+    border: 0; border-radius: 10px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer;
+    background: var(--card); color: var(--text); border: 1px solid var(--line);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .toast { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 14px; display: none; }
+  .toast.ok { display: block; background: rgba(63,182,122,.15); color: var(--ok); }
+  .toast.err { display: block; background: rgba(224,90,90,.15); color: var(--err); }
+  details { margin-top: 26px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .check input { width: auto; }
+  .switch { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 6px; }
+  .switch button {
+    flex: 1 1 0; min-width: 90px; padding: 12px 10px; border-radius: 12px; font: inherit; font-weight: 700;
+    background: var(--card); color: var(--muted); border: 2px solid var(--line); cursor: pointer;
+  }
+  .switch button.on { color: #fff; border-color: var(--accent); background: var(--accent); }
+  .pick-hint { color: var(--err); font-size: 13px; text-align: center; min-height: 18px; }
+  .inbox-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .inbox-row .nm { font-weight: 600; min-width: 70px; }
+  .inbox-row a { color: var(--muted); font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inbox-row span.doc { color: var(--muted); font-size: 13px; flex: 1; }
+  .inbox-row button { padding: 6px 10px; font-size: 13px; }
+  #setupCard { background: var(--card); border: 1px solid var(--err); border-radius: 12px; padding: 12px 14px; margin: 10px 0; display: none; }
+</style>
+</head>
+<body>
+  <h1>Voice Inbox</h1>
+  <div id="setupCard">This phone isn't connected yet. Open your setup link once, or open <b>Settings → Connection</b> below and paste the server link and key.</div>
+  <div class="switch" id="switch" role="radiogroup" aria-label="Which inbox"></div>
+  <div class="sub" id="savingTo">Loading inboxes…</div>
+
+  <div class="rec-wrap">
+    <button id="recBtn" aria-label="Start recording">Tap to talk</button>
+    <div id="status"></div>
+    <div class="pick-hint" id="pickHint"></div>
+  </div>
+
+  <label for="title">Title (optional)</label>
+  <input id="title" placeholder="e.g. After therapy, call notes">
+
+  <label for="text">Your note: fix anything before saving</label>
+  <textarea id="text" placeholder="Tap the button and talk. Or type here."></textarea>
+  <div class="interim" id="interim"></div>
+
+  <div class="row">
+    <button class="btn" id="clearBtn">Clear</button>
+    <button class="btn primary" id="saveBtn">Save to Inbox</button>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <details id="settingsBox">
+    <summary>Settings</summary>
+
+    <label for="lang">Language</label>
+    <select id="lang">
+      <option value="en-US">English (US)</option>
+      <option value="id-ID">Bahasa Indonesia</option>
+      <option value="es-US">Español (US)</option>
+      <option value="en-GB">English (UK)</option>
+    </select>
+
+    <label>Inboxes (each one saves to its own Google Doc)</label>
+    <div id="inboxList"></div>
+    <label for="newName">Add an inbox, or re-point one by typing its name</label>
+    <input id="newName" placeholder="Name, e.g. Journal">
+    <input id="newLink" placeholder="Google Doc link (leave blank to make a new doc)" style="margin-top:8px">
+    <div class="row">
+      <button class="btn" id="addInboxBtn">Add inbox</button>
+    </div>
+    <div class="hint">Removing an inbox only takes it off this screen. Its Google Doc is left alone.</div>
+
+    <label for="rules">Auto-fix words the speech engine gets wrong</label>
+    <textarea id="rules" rows="6"></textarea>
+    <div class="hint">One per line: <code>wrong =&gt; right</code>. Whole words only, any capitalization. Lines starting with # are ignored.</div>
+
+    <div class="check">
+      <input type="checkbox" id="newestTop">
+      <label for="newestTop" style="margin:0">Newest notes at the top of the doc</label>
+    </div>
+
+    <div class="row">
+      <button class="btn primary" id="saveSettingsBtn">Save settings</button>
+    </div>
+
+    <label for="cfgUrl" style="margin-top:22px">Connection: server link (your Apps Script web app URL)</label>
+    <input id="cfgUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+    <label for="cfgKey">Connection: secret key</label>
+    <input id="cfgKey" type="password" placeholder="Your secret key" autocomplete="off">
+    <div class="row">
+      <button class="btn" id="saveCfgBtn">Save connection</button>
+    </div>
+    <div class="hint">Saved only on this phone. The page itself holds no notes.</div>
+  </details>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const recBtn = $('recBtn'), statusEl = $('status'), textEl = $('text'), interimEl = $('interim');
+  const titleEl = $('title'), toastEl = $('toast'), saveBtn = $('saveBtn');
+
+  // ---- small helpers -------------------------------------------------------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  function toast(msg, kind) {
+    toastEl.textContent = msg; toastEl.className = 'toast ' + kind;
+    if (kind === 'ok') setTimeout(() => { toastEl.className = 'toast'; }, 4000);
+  }
+  function setStatus(s) { statusEl.textContent = s; }
+
+  // ---- connection ------------------------------------------------------------
+  // A one-time setup link looks like  .../#u=<server link>&k=<key>
+  // It saves both on this phone, then wipes them from the address bar.
+  (function importSetupLink() {
+    if (!location.hash || location.hash.length < 3) return;
+    const params = new URLSearchParams(location.hash.slice(1));
+    const u = params.get('u'), k = params.get('k');
+    if (u) store.set('vi_url', u);
+    if (k) store.set('vi_key', k);
+    if (u || k) history.replaceState(null, '', location.pathname + location.search);
+    if (u && !k && !store.get('vi_key', '')) {
+      // Server link saved; the key still has to be pasted once.
+      setTimeout(() => {
+        $('settingsBox').open = true;
+        toast('Almost there: paste your secret key in Settings → Connection, then tap Save connection.', 'ok');
+        $('cfgKey').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 300);
+    } else if (u || k) {
+      setTimeout(() => toast('This phone is connected. You only need the setup link once.', 'ok'), 300);
+    }
+  })();
+  function cfg() { return { url: store.get('vi_url', ''), key: store.get('vi_key', '') }; }
+  function connected() { const c = cfg(); return !!(c.url && c.key); }
+  $('cfgUrl').value = cfg().url;
+  $('cfgKey').value = cfg().key;
+  $('setupCard').style.display = connected() ? 'none' : 'block';
+
+  async function call(action, arg) {
+    const c = cfg();
+    if (!c.url || !c.key) throw new Error('Not connected yet. Open Settings → Connection.');
+    let res;
+    try {
+      // text/plain keeps this a "simple" request, which Apps Script accepts from another site.
+      res = await fetch(c.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ key: c.key, action: action, arg: arg }),
+        redirect: 'follow'
+      });
+    } catch (e) {
+      throw new Error('No connection. Check your signal and try again.');
+    }
+    let j;
+    try { j = await res.json(); } catch (e) { throw new Error('The server sent back something odd. Check the server link in Settings.'); }
+    if (!j.ok) throw new Error(j.error || 'Something went wrong.');
+    return j.data;
+  }
+
+  $('saveCfgBtn').addEventListener('click', () => {
+    store.set('vi_url', $('cfgUrl').value.trim());
+    store.set('vi_key', $('cfgKey').value.trim());
+    $('setupCard').style.display = connected() ? 'none' : 'block';
+    loadSettings();
+  });
+
+  // Keep an unsaved draft if the page reloads or the phone kills the tab.
+  textEl.value = store.get('vi_draft', '');
+  titleEl.value = store.get('vi_title', '');
+  textEl.addEventListener('input', () => store.set('vi_draft', textEl.value));
+  titleEl.addEventListener('input', () => store.set('vi_title', titleEl.value));
+  $('lang').value = store.get('vi_lang', 'en-US');
+  $('lang').addEventListener('change', (e) => store.set('vi_lang', e.target.value));
+
+  // ---- inboxes ---------------------------------------------------------------
+  const COLORS = ['#e8743b', '#8b6cf0', '#2f9fd0', '#3fb67a', '#d6497a', '#c9a227', '#5c7cfa', '#7a8a99'];
+  let inboxes = [];
+  let current = null; // name of the picked inbox, or null
+
+  function colorFor(name) {
+    const i = inboxes.findIndex((b) => b.name === name);
+    return COLORS[(i < 0 ? 0 : i) % COLORS.length];
+  }
+
+  function renderSwitch() {
+    const sw = $('switch');
+    sw.innerHTML = '';
+    sw.style.display = inboxes.length > 1 ? 'flex' : 'none';
+    inboxes.forEach((b) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = b.name;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', b.name === current ? 'true' : 'false');
+      if (b.name === current) { btn.className = 'on'; btn.style.background = colorFor(b.name); btn.style.borderColor = colorFor(b.name); }
+      btn.addEventListener('click', () => pickInbox(b.name));
+      sw.appendChild(btn);
+    });
+
+    const box = inboxes.find((b) => b.name === current);
+    const where = $('savingTo');
+    where.innerHTML = '';
+    if (box) {
+      where.appendChild(document.createTextNode('Saving to '));
+      if (box.docUrl) {
+        const a = document.createElement('a'); a.href = box.docUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = box.docName;
+        where.appendChild(a);
+      } else {
+        where.appendChild(document.createTextNode(box.docName));
+      }
+      const c = colorFor(box.name);
+      recBtn.style.background = c; saveBtn.style.background = c; saveBtn.style.borderColor = c;
+      saveBtn.textContent = 'Save to ' + box.name;
+      $('pickHint').textContent = '';
+    } else {
+      where.textContent = inboxes.length ? 'Pick an inbox above before saving.' : (connected() ? 'Loading inboxes…' : 'Not connected yet.');
+      recBtn.style.background = ''; saveBtn.style.background = ''; saveBtn.style.borderColor = '';
+      saveBtn.textContent = 'Save to Inbox';
+    }
+  }
+
+  function pickInbox(name) {
+    current = name;
+    store.set('vi_inbox', name);
+    renderSwitch();
+  }
+
+  function renderInboxList() {
+    const wrap = $('inboxList');
+    wrap.innerHTML = '';
+    inboxes.forEach((b) => {
+      const row = document.createElement('div'); row.className = 'inbox-row';
+      const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = b.name; row.appendChild(nm);
+      if (b.docUrl) {
+        const a = document.createElement('a'); a.href = b.docUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = b.docName; row.appendChild(a);
+      } else {
+        const s = document.createElement('span'); s.className = 'doc'; s.textContent = b.docName; row.appendChild(s);
+      }
+      const rm = document.createElement('button'); rm.className = 'btn'; rm.type = 'button'; rm.textContent = 'Remove';
+      rm.disabled = inboxes.length <= 1;
+      rm.addEventListener('click', () => {
+        if (!confirm('Remove the ' + b.name + ' inbox from this screen? Its doc stays in Drive.')) return;
+        call('removeInbox', b.name).then((s) => { showSettings(s); toast('Removed ' + b.name + '.', 'ok'); })
+          .catch((e) => toast(e.message, 'err'));
+      });
+      row.appendChild(rm);
+      wrap.appendChild(row);
+    });
+  }
+
+  function showSettings(s) {
+    inboxes = s.inboxes || [];
+    const saved = store.get('vi_inbox', '');
+    if (inboxes.length === 1) current = inboxes[0].name;
+    else current = inboxes.some((b) => b.name === saved) ? saved : null;
+    renderSwitch();
+    renderInboxList();
+    $('rules').value = s.replacements;
+    $('newestTop').checked = !!s.newestOnTop;
+  }
+  function loadSettings() {
+    if (!connected()) { renderSwitch(); return; }
+    call('getSettings').then(showSettings).catch((e) => toast('Could not load inboxes: ' + e.message, 'err'));
+  }
+  loadSettings();
+
+  $('addInboxBtn').addEventListener('click', () => {
+    const name = $('newName').value.trim();
+    if (!name) { toast('Give the inbox a name.', 'err'); return; }
+    call('addInbox', { name: name, docLink: $('newLink').value }).then((s) => {
+      showSettings(s); $('newName').value = ''; $('newLink').value = ''; toast('Inbox ' + name + ' is ready.', 'ok');
+    }).catch((e) => toast(e.message, 'err'));
+  });
+
+  $('saveSettingsBtn').addEventListener('click', () => {
+    const payload = { replacements: $('rules').value, newestOnTop: $('newestTop').checked };
+    call('saveSettings', payload).then((s) => { showSettings(s); toast('Settings saved.', 'ok'); })
+      .catch((e) => toast(e.message, 'err'));
+  });
+
+  // ---- speech recognition -------------------------------------------------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, wantRecording = false, wakeLock = null;
+  let quickEnds = 0, lastStart = 0, lastError = '';
+
+  async function holdScreenOn() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  function releaseScreen() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+  function appendFinal(chunk) {
+    const t = chunk.trim();
+    if (!t) return;
+    const cur = textEl.value;
+    const sep = cur && !/\s$/.test(cur) ? ' ' : '';
+    textEl.value = cur + sep + t;
+    store.set('vi_draft', textEl.value);
+  }
+
+  function startRec() {
+    if (!SR) {
+      toast("This browser can't do built-in dictation. Open this page in Chrome.", 'err');
+      return;
+    }
+    rec = new SR();
+    rec.lang = $('lang').value;
+    rec.continuous = true;
+    rec.interimResults = true;
+
+    rec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) appendFinal(r[0].transcript); else interim += r[0].transcript;
+      }
+      interimEl.textContent = interim;
+    };
+    rec.onerror = (ev) => {
+      lastError = ev.error;
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') {
+        wantRecording = false;
+        toast("The mic is blocked (" + ev.error + "). Tap the lock icon by the address bar, allow Microphone, then try again.", 'err');
+      } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+        setStatus('Hiccup: ' + ev.error + '. Still listening…');
+      }
+    };
+    // Phones stop listening after a pause. If you didn't tap stop, start again,
+    // but give up after quick repeated failures so the page never locks up in a restart loop.
+    rec.onend = () => {
+      interimEl.textContent = '';
+      if (!wantRecording) { uiIdle(); return; }
+      const now = Date.now();
+      quickEnds = (now - lastStart < 1500) ? quickEnds + 1 : 0;
+      if (quickEnds >= 3) {
+        wantRecording = false;
+        uiIdle();
+        toast("The mic keeps cutting out" + (lastError ? ' (' + lastError + ')' : '') + ". Tap Tap to talk to try again.", 'err');
+        return;
+      }
+      setTimeout(() => {
+        if (!wantRecording) return;
+        lastStart = Date.now();
+        try { rec.start(); } catch (e) {}
+      }, 250);
+    };
+
+    quickEnds = 0; lastError = ''; lastStart = Date.now();
+    wantRecording = true;
+    try { rec.start(); } catch (e) {}
+    holdScreenOn();
+    recBtn.classList.add('live'); recBtn.textContent = 'Tap to stop';
+    setStatus('Listening… pauses are fine.');
+  }
+
+  function stopRec() {
+    wantRecording = false;
+    const r = rec;
+    try { if (r) r.stop(); } catch (e) {}
+    setTimeout(() => { try { if (r && !wantRecording) r.abort(); } catch (e) {} }, 1500);
+    uiIdle();
+  }
+  function uiIdle() {
+    recBtn.classList.remove('live'); recBtn.textContent = 'Tap to talk';
+    setStatus(textEl.value.trim() ? 'Check it over, then Save.' : '');
+    releaseScreen();
+  }
+
+  recBtn.addEventListener('click', () => (wantRecording ? stopRec() : startRec()));
+
+  // ---- save ---------------------------------------------------------------
+  saveBtn.addEventListener('click', () => {
+    if (wantRecording) stopRec();
+    const text = textEl.value.trim();
+    if (!text) { toast('Nothing to save yet.', 'err'); return; }
+    if (!current) { $('pickHint').textContent = 'Pick an inbox at the top first.'; toast('Pick an inbox first. Your note is still here.', 'err'); return; }
+    saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+    call('saveNote', { text: text, title: titleEl.value, inbox: current })
+      .then((r) => {
+        toast('Saved to ' + r.inbox + ' at ' + r.when + '.', 'ok');
+        textEl.value = ''; titleEl.value = ''; interimEl.textContent = '';
+        store.set('vi_draft', ''); store.set('vi_title', '');
+        setStatus('');
+      })
+      .catch((e) => toast("Didn't save: " + e.message + ' Your note is still here.', 'err'))
+      .finally(() => { saveBtn.disabled = false; renderSwitch(); });
+  });
+
+  $('clearBtn').addEventListener('click', () => {
+    if (textEl.value.trim() && !confirm('Clear this note?')) return;
+    textEl.value = ''; titleEl.value = ''; store.set('vi_draft', ''); store.set('vi_title', '');
+  });
+})();
+</script>
+</body>
+</html>
